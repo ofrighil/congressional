@@ -1,0 +1,19 @@
+[build-system]
+requires = ["maturin>=1.9.4,<2"]
+build-backend = "maturin"
+
+[project]
+name = "legis"
+description = "congress.gov API client with a local cache and PDF member reports"
+license = "MIT"
+requires-python = ">=3.14"
+dynamic = ["version"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
+    "Operating System :: POSIX :: Linux",
+]
+
+[tool.maturin]
+python-source = "python"
+module-name = "legis._legis"

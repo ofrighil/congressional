@@ -4,7 +4,7 @@ use legis_core::ids::{BillId, BioguideId, Chamber, Congress, IdError};
 use legis_core::name::Name;
 use legis_core::party::Party;
 use legis_core::state::{State, StateError};
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
@@ -67,13 +67,35 @@ pub struct Term {
     pub end_year: Option<u16>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Bill {
+    #[serde(serialize_with = "serialize_bill_id")]
     pub id: BillId,
     pub title: Option<String>,
     pub introduced: Date,
     pub policy_area: Option<String>,
+    #[serde(serialize_with = "serialize_latest_action")]
     pub latest_action: Option<(Date, String)>,
+}
+
+// As the cache key, e.g. "118-hr-1234".
+fn serialize_bill_id<S: Serializer>(id: &BillId, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_str(id)
+}
+
+fn serialize_latest_action<S: Serializer>(
+    action: &Option<(Date, String)>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    #[derive(Serialize)]
+    struct LatestAction<'a> {
+        date: Date,
+        text: &'a str,
+    }
+    action
+        .as_ref()
+        .map(|(date, text)| LatestAction { date: *date, text })
+        .serialize(serializer)
 }
 
 impl Member {

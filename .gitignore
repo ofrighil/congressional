@@ -5,3 +5,6 @@ target/
 *.db-shm
 *.pdf
 /out/
+__pycache__/
+*.so
+.venv/

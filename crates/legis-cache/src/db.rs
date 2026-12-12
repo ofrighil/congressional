@@ -1,6 +1,6 @@
 mod queries;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use jiff::Timestamp;
@@ -104,6 +104,18 @@ impl Db {
         Self::init(Connection::open(path)?)
     }
 
+    // Creates the parent directory if needed.
+    pub fn create(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref();
+        if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir).map_err(|source| Error::CreateDir {
+                path: dir.to_owned(),
+                source,
+            })?;
+        }
+        Self::open(path)
+    }
+
     // For offline use: never creates the file, so a fresh machine gets a clear error.
     pub fn open_existing(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
@@ -138,6 +150,24 @@ impl Db {
         tx.commit()?;
         Ok(value)
     }
+}
+
+// $LEGIS_DATA_DIR/legis.db, else $XDG_DATA_HOME/legis/legis.db, else ~/.local/share/legis/legis.db.
+pub fn default_path() -> Result<PathBuf> {
+    let var = |name| {
+        std::env::var_os(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    if let Some(dir) = var("LEGIS_DATA_DIR") {
+        return Ok(dir.join("legis.db"));
+    }
+    // XDG: a relative XDG_DATA_HOME is invalid and ignored.
+    let data_home = var("XDG_DATA_HOME")
+        .filter(|dir| dir.is_absolute())
+        .or_else(|| var("HOME").map(|home| home.join(".local/share")))
+        .ok_or(Error::NoDataDir)?;
+    Ok(data_home.join("legis").join("legis.db"))
 }
 
 fn migrate(conn: &mut Connection) -> Result<()> {

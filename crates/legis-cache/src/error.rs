@@ -1,3 +1,4 @@
+use std::io;
 use std::path::PathBuf;
 
 #[derive(Debug, thiserror::Error)]
@@ -14,6 +15,12 @@ pub enum Error {
         key: String,
         detail: String,
     },
+    #[error("creating {}", path.display())]
+    CreateDir { path: PathBuf, source: io::Error },
+    #[error(
+        "no data directory: set HOME, XDG_DATA_HOME, or LEGIS_DATA_DIR, or give a database path"
+    )]
+    NoDataDir,
     #[error("no cache at {} (run once without --offline)", path.display())]
     NoDatabase { path: PathBuf },
     #[error("not cached: {what} (run without --offline)")]

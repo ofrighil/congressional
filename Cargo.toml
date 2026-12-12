@@ -1,5 +1,7 @@
 [workspace]
-members = ["crates/legis-core", "crates/legis", "crates/legis-cache", "crates/legis-report", "crates/legis-cli"]
+members = ["crates/legis-core", "crates/legis", "crates/legis-cache", "crates/legis-report", "crates/legis-cli", "bindings/python"]
+# A plain `cargo build` skips the Python bindings, which need an interpreter to build.
+default-members = ["crates/legis-core", "crates/legis", "crates/legis-cache", "crates/legis-report", "crates/legis-cli"]
 resolver = "3"
 
 [workspace.package]
@@ -17,6 +19,7 @@ dotenvy = "0.15.7"
 env_logger = "0.11.11"
 jiff = { version = "0.2.40", features = ["serde"] }
 log = { version = "0.4.35", features = ["max_level_debug", "release_max_level_debug"] }
+pyo3 = { version = "0.30.1", features = ["abi3-py314"] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"

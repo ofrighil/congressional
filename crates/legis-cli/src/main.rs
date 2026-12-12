@@ -1,7 +1,7 @@
 use std::cmp::Reverse;
 use std::error::Error as _;
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
@@ -10,7 +10,7 @@ use jiff::tz::TimeZone;
 use legis::client::Client;
 use legis::model::{Bill, Member, NameQuery, ordinal};
 use legis::service::{Legis, Snapshot, Source, Sourced};
-use legis_cache::db::Db;
+use legis_cache::db::{self, Db};
 use legis_cache::store::Store;
 use legis_core::http::ApiKey;
 use legis_core::ids::{BioguideId, Chamber, Congress};
@@ -91,10 +91,6 @@ enum CliError {
     Report(#[from] legis_report::Error),
     #[error("writing {}", path.display())]
     Write { path: PathBuf, source: io::Error },
-    #[error("creating {}", path.display())]
-    CreateDir { path: PathBuf, source: io::Error },
-    #[error("no data directory: set HOME, XDG_DATA_HOME, or LEGIS_DATA_DIR, or pass --db")]
-    NoDataDir,
     #[error("refresh fills the cache; drop --no-cache")]
     RefreshWithoutCache,
     #[error("give a name to search for")]
@@ -162,24 +158,14 @@ enum Backend {
 fn open(db: Option<PathBuf>, no_cache: bool, api_key: Option<ApiKey>) -> Result<Backend, CliError> {
     let path = move || match db {
         Some(path) => Ok(path),
-        None => default_db_path(),
+        None => db::default_path(),
     };
     let legis = api_key.map(|key| Legis::new(Client::default(), key));
     Ok(match (legis, no_cache) {
         (Some(legis), true) => Backend::Direct(legis),
-        (Some(legis), false) => Backend::Cache(Store::online(create_db(&path()?)?, legis)),
+        (Some(legis), false) => Backend::Cache(Store::online(Db::create(path()?)?, legis)),
         (None, _) => Backend::Cache(Store::offline(Db::open_existing(path()?)?)),
     })
-}
-
-fn create_db(path: &Path) -> Result<Db, CliError> {
-    if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
-        std::fs::create_dir_all(dir).map_err(|source| CliError::CreateDir {
-            path: dir.to_owned(),
-            source,
-        })?;
-    }
-    Ok(Db::open(path)?)
 }
 
 // Direct answers are as of now; sponsored bills are sorted as the cache sorts them.
@@ -235,23 +221,6 @@ fn now<T>(sourced: Sourced<T>) -> Snapshot<T> {
         value: sourced.value,
         as_of: Timestamp::now(),
     }
-}
-
-fn default_db_path() -> Result<PathBuf, CliError> {
-    let var = |name| {
-        std::env::var_os(name)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-    };
-    if let Some(dir) = var("LEGIS_DATA_DIR") {
-        return Ok(dir.join("legis.db"));
-    }
-    // XDG: a relative XDG_DATA_HOME is invalid and ignored.
-    let data_home = var("XDG_DATA_HOME")
-        .filter(|dir| dir.is_absolute())
-        .or_else(|| var("HOME").map(|home| home.join(".local/share")))
-        .ok_or(CliError::NoDataDir)?;
-    Ok(data_home.join("legis").join("legis.db"))
 }
 
 fn write_stdout(lines: &[String]) -> ExitCode {
