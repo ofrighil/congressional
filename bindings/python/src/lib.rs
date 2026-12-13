@@ -3,28 +3,28 @@ use std::error::Error as StdError;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use congressional::client::Client;
+use congressional::model::{Member, NameQuery};
+use congressional::service::{Service, Snapshot};
+use congressional_cache::db::{self, Db};
+use congressional_cache::store::Store;
+use congressional_core::http::ApiKey;
+use congressional_core::ids::{BioguideId, Chamber};
+use congressional_report::member::MemberReport;
 use jiff::Timestamp;
-use legis::client::Client;
-use legis::model::{Member, NameQuery};
-use legis::service::{Legis, Snapshot};
-use legis_cache::db::{self, Db};
-use legis_cache::store::Store;
-use legis_core::http::ApiKey;
-use legis_core::ids::{BioguideId, Chamber};
-use legis_report::member::MemberReport;
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 use serde::Serialize;
 
-create_exception!(legis, LegisError, PyException);
-create_exception!(legis, NotCachedError, LegisError);
-create_exception!(legis, ApiError, LegisError);
-create_exception!(legis, NetworkError, LegisError);
+create_exception!(congressional, CongressionalError, PyException);
+create_exception!(congressional, NotCachedError, CongressionalError);
+create_exception!(congressional, ApiError, CongressionalError);
+create_exception!(congressional, NetworkError, CongressionalError);
 
-#[pyclass(name = "Legis", module = "legis._legis", frozen)]
-struct PyLegis {
+#[pyclass(name = "Client", module = "congressional._congressional", frozen)]
+struct PyClient {
     store: Mutex<Store>,
     #[pyo3(get)]
     db: PathBuf,
@@ -33,7 +33,7 @@ struct PyLegis {
 }
 
 #[pymethods]
-impl PyLegis {
+impl PyClient {
     #[new]
     #[pyo3(signature = (db=None, *, offline=false, api_key=None))]
     fn new(
@@ -43,26 +43,26 @@ impl PyLegis {
         api_key: Option<String>,
     ) -> PyResult<Self> {
         // Offline never reads the key, from the argument or the environment.
-        let legis = if offline {
+        let service = if offline {
             None
         } else {
             let key = api_key
-                .or_else(|| std::env::var("LEGIS_API_KEY").ok())
+                .or_else(|| std::env::var("CONGRESS_API_KEY").ok())
                 .unwrap_or_default();
             let key = ApiKey::new(key).map_err(|_| {
-                LegisError::new_err(
-                    "set LEGIS_API_KEY or pass api_key= (get a key at https://api.congress.gov/sign-up/)",
+                CongressionalError::new_err(
+                    "set CONGRESS_API_KEY or pass api_key= (get a key at https://api.congress.gov/sign-up/)",
                 )
             })?;
-            Some(Legis::new(Client::default(), key))
+            Some(Service::new(Client::default(), key))
         };
         let path = match db {
             Some(path) => path,
             None => db::default_path().map_err(|e| to_py(py, e))?,
         };
         let store = py
-            .detach(|| match legis {
-                Some(legis) => Db::create(&path).map(|db| Store::online(db, legis)),
+            .detach(|| match service {
+                Some(service) => Db::create(&path).map(|db| Store::online(db, service)),
                 None => Db::open_existing(&path).map(Store::offline),
             })
             .map_err(|e| to_py(py, e))?;
@@ -102,7 +102,7 @@ impl PyLegis {
         if let Some(chamber) = chamber {
             members.value.retain(|m| m.chamber == chamber);
         }
-        // As `legis members`: by state, district, and name; senators before House members.
+        // As `congressional members`: by state, district, and name; senators before House members.
         members.value.sort_by(|a, b| {
             (
                 a.chamber == Chamber::House,
@@ -149,20 +149,20 @@ impl PyLegis {
     fn report<'py>(&self, py: Python<'py>, id: &str) -> PyResult<Bound<'py, PyBytes>> {
         let report = self.member_report(py, id)?;
         let pdf = py
-            .detach(|| legis_report::render(&report))
-            .map_err(|e| LegisError::new_err(message(&e)))?;
+            .detach(|| congressional_report::render(&report))
+            .map_err(|e| CongressionalError::new_err(message(&e)))?;
         Ok(PyBytes::new(py, &pdf))
     }
 
     fn report_data(&self, py: Python<'_>, id: &str) -> PyResult<String> {
         let report = self.member_report(py, id)?;
-        let data =
-            legis_report::data_json(&report).map_err(|e| LegisError::new_err(message(&e)))?;
+        let data = congressional_report::data_json(&report)
+            .map_err(|e| CongressionalError::new_err(message(&e)))?;
         Ok(String::from_utf8(data).expect("serde_json writes UTF-8"))
     }
 }
 
-impl PyLegis {
+impl PyClient {
     // A panic while locked can't leave the cache half-written (writes are transactions).
     fn store(&self) -> MutexGuard<'_, Store> {
         self.store.lock().unwrap_or_else(PoisonError::into_inner)
@@ -173,7 +173,7 @@ impl PyLegis {
         let (member, bills) = py
             .detach(|| {
                 let mut store = self.store();
-                Ok::<_, legis_cache::error::Error>((
+                Ok::<_, congressional_cache::error::Error>((
                     store.member(&id)?,
                     store.recent_sponsored(&id)?,
                 ))
@@ -183,7 +183,7 @@ impl PyLegis {
     }
 }
 
-// As `legis search`: current members first, then the most recently serving.
+// As `congressional search`: current members first, then the most recently serving.
 fn sort_found(members: &mut [Member]) {
     members.sort_by_cached_key(|m| {
         let last = m.terms.last().map(|t| t.end_year.unwrap_or(u16::MAX));
@@ -197,30 +197,30 @@ fn sort_found(members: &mut [Member]) {
 
 fn parse_id(id: &str) -> PyResult<BioguideId> {
     id.parse()
-        .map_err(|e: legis_core::ids::IdError| PyValueError::new_err(e.to_string()))
+        .map_err(|e: congressional_core::ids::IdError| PyValueError::new_err(e.to_string()))
 }
 
 fn json<T: Serialize>(snapshot: &Snapshot<T>) -> String {
     serde_json::to_string(snapshot).expect("domain types serialize")
 }
 
-fn to_py(py: Python<'_>, e: legis_cache::error::Error) -> PyErr {
-    use legis::error::Error as Legis;
-    use legis_cache::error::Error as Cache;
-    use legis_core::error::Error as Core;
+fn to_py(py: Python<'_>, e: congressional_cache::error::Error) -> PyErr {
+    use congressional::error::Error as Service;
+    use congressional_cache::error::Error as Cache;
+    use congressional_core::error::Error as Core;
 
     let text = message(&e);
     match e {
         Cache::NotFound { .. } | Cache::NoDatabase { .. } => NotCachedError::new_err(text),
-        Cache::Legis(Legis::Core(Core::Http { status, .. })) => {
+        Cache::Service(Service::Core(Core::Http { status, .. })) => {
             let err = ApiError::new_err(text);
             if let Err(e) = err.value(py).setattr("status", status) {
                 return e;
             }
             err
         }
-        Cache::Legis(Legis::Transport { .. }) => NetworkError::new_err(text),
-        _ => LegisError::new_err(text),
+        Cache::Service(Service::Transport { .. }) => NetworkError::new_err(text),
+        _ => CongressionalError::new_err(text),
     }
 }
 
@@ -237,10 +237,10 @@ fn message(e: &dyn StdError) -> String {
 }
 
 #[pymodule]
-fn _legis(m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn _congressional(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
-    m.add_class::<PyLegis>()?;
-    m.add("LegisError", py.get_type::<LegisError>())?;
+    m.add_class::<PyClient>()?;
+    m.add("CongressionalError", py.get_type::<CongressionalError>())?;
     m.add("NotCachedError", py.get_type::<NotCachedError>())?;
     m.add("ApiError", py.get_type::<ApiError>())?;
     m.add("NetworkError", py.get_type::<NetworkError>())?;

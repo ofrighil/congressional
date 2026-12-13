@@ -3,8 +3,9 @@ requires = ["maturin>=1.9.4,<2"]
 build-backend = "maturin"
 
 [project]
-name = "legis"
-description = "congress.gov API client with a local cache and PDF member reports"
+name = "congressional"
+description = "Congress.gov API client with a local cache and PDF member reports"
+readme = "../../README.md"
 license = "MIT"
 requires-python = ">=3.14"
 dynamic = ["version"]
@@ -14,6 +15,10 @@ classifiers = [
     "Operating System :: POSIX :: Linux",
 ]
 
+[project.urls]
+Repository = "https://github.com/ofrighil/congressional"
+Changelog = "https://github.com/ofrighil/congressional/blob/main/CHANGELOG.md"
+
 [tool.maturin]
 python-source = "python"
-module-name = "legis._legis"
+module-name = "congressional._congressional"

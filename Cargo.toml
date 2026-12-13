@@ -1,19 +1,23 @@
 [workspace]
-members = ["crates/legis-core", "crates/legis", "crates/legis-cache", "crates/legis-report", "crates/legis-cli", "bindings/python"]
+members = ["crates/congressional-core", "crates/congressional", "crates/congressional-cache", "crates/congressional-report", "crates/congressional-cli", "bindings/python"]
 # A plain `cargo build` skips the Python bindings, which need an interpreter to build.
-default-members = ["crates/legis-core", "crates/legis", "crates/legis-cache", "crates/legis-report", "crates/legis-cli"]
+default-members = ["crates/congressional-core", "crates/congressional", "crates/congressional-cache", "crates/congressional-report", "crates/congressional-cli"]
 resolver = "3"
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.92"
 license = "MIT"
+repository = "https://github.com/ofrighil/congressional"
+readme = "README.md"
+keywords = ["congress", "legislation", "government", "api", "congress-gov"]
 
 [workspace.dependencies]
-legis-core = { path = "crates/legis-core" }
-legis = { path = "crates/legis" }
-legis-cache = { path = "crates/legis-cache" }
-legis-report = { path = "crates/legis-report" }
+congressional-core = { path = "crates/congressional-core", version = "0.1.0" }
+congressional = { path = "crates/congressional", version = "0.1.0" }
+congressional-cache = { path = "crates/congressional-cache", version = "0.1.0" }
+congressional-report = { path = "crates/congressional-report", version = "0.1.0" }
 clap = { version = "4.6.7", features = ["derive"] }
 dotenvy = "0.15.7"
 env_logger = "0.11.11"

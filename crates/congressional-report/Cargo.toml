@@ -1,0 +1,24 @@
+[package]
+name = "congressional-report"
+description = "PDF reports from Congress.gov data, rendered with Typst"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories = ["visualization"]
+
+[dependencies]
+jiff.workspace = true
+congressional.workspace = true
+congressional-core.workspace = true
+log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+typst.workspace = true
+typst-assets.workspace = true
+typst-layout.workspace = true
+typst-pdf.workspace = true

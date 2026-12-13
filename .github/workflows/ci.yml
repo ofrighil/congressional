@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_call:
+    inputs:
+      semver_strict:
+        description: Fail on a semver-checks finding instead of only reporting it
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: fmt, clippy, build, package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo build --workspace --all-targets --locked
+      - run: cargo package --workspace --locked
+
+  python:
+    name: Python wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          command: build
+          args: --locked --out dist -m bindings/python/Cargo.toml
+          container: "off"
+      - name: Install the wheel in a fresh venv and import it
+        run: |
+          python -m venv /tmp/venv
+          /tmp/venv/bin/pip install dist/*.whl
+          cd /tmp && /tmp/venv/bin/python -c "import congressional; print(congressional.Client)"
+
+  msrv:
+    name: MSRV build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install the declared rust-version
+        id: msrv
+        run: |
+          version=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          test -n "$version"
+          rustup toolchain install "$version" --profile minimal
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo +${{ steps.msrv.outputs.version }} build --workspace --all-targets --locked
+
+  semver:
+    name: semver-checks
+    runs-on: ubuntu-latest
+    # On pushes and pull requests a finding is reported but doesn't fail CI: the version is
+    # bumped at release time. The release workflow calls this with semver_strict.
+    continue-on-error: ${{ !inputs.semver_strict }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Look for a baseline on crates.io
+        id: baseline
+        run: |
+          found=true
+          for crate in congressional-core congressional congressional-cache congressional-report; do
+            path="${crate:0:2}/${crate:2:2}/$crate"
+            if ! curl -sf "https://index.crates.io/$path" > /dev/null; then
+              echo "::notice::$crate is not on crates.io yet; no semver baseline"
+              found=false
+            fi
+          done
+          echo "found=$found" >> "$GITHUB_OUTPUT"
+      - name: Install the toolchain from rust-toolchain.toml
+        if: steps.baseline.outputs.found == 'true'
+        run: rustup toolchain install
+      - uses: obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d # v2.10
+        if: steps.baseline.outputs.found == 'true'
+        with:
+          package: congressional-core, congressional, congressional-cache, congressional-report
+          rust-toolchain: manual

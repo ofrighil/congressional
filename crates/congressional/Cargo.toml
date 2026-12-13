@@ -1,0 +1,20 @@
+[package]
+name = "congressional"
+description = "Congress.gov API client: a blocking HTTP client and a domain model on top of congressional-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories = ["api-bindings", "web-programming::http-client"]
+
+[dependencies]
+jiff.workspace = true
+congressional-core.workspace = true
+log.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+unicode-normalization.workspace = true
+ureq.workspace = true
