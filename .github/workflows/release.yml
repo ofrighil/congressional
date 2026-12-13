@@ -94,6 +94,7 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         target: [x86_64, aarch64]
     steps:
@@ -106,7 +107,8 @@ jobs:
           command: build
           args: --release --locked --out dist -m bindings/python/Cargo.toml
           target: ${{ matrix.target }}
-          manylinux: auto
+          # manylinux2014's aarch64 cross GCC doesn't define __ARM_ARCH, which ring's assembly needs.
+          manylinux: 2_28
       - name: Install the wheel in a fresh venv and import it
         if: matrix.target == 'x86_64'
         run: |
